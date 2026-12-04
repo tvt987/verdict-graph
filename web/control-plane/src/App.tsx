@@ -10,8 +10,11 @@ import {
   Download,
   Gauge,
   GitFork,
+  Keyboard,
   ShieldCheck,
+  X,
 } from 'lucide-react';
+import { isEditableKeyboardTarget } from './engine/wave9Smoothness';
 import type {
   ControlPlaneRun,
   HitlAction,
@@ -119,6 +122,7 @@ export function App() {
   const [wireTab, setWireTab] = useState<WireTab>('mcp');
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [presetTriggerCount, setPresetTriggerCount] = useState<number>(0);
   const [showLegacyFinOps, setShowLegacyFinOps] = useState<boolean>(false);
 
@@ -183,8 +187,9 @@ export function App() {
     setRun((prev) => createInitialRun(prev.scenario_id));
   }, []);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K, Escape, Space (Play/Pause), N (Step), R (Reset)
+  // Global VIP Studio keyboard shortcuts: Cmd/Ctrl+K, Escape, 1-4 tabs, Space (Play/Pause), N (Step), R (Reset), L (EN/VI), ? (Legend)
   useEffect(() => {
+    const WORKSPACE_KEYS: readonly WorkspaceTab[] = ['orchestrator', 'firewall', 'routing', 'audit'];
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -194,6 +199,7 @@ export function App() {
       if (e.key === 'Escape') {
         setCmdOpen(false);
         setLicenseOpen(false);
+        setShortcutsOpen(false);
         return;
       }
       if (
@@ -202,19 +208,41 @@ export function App() {
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
-        isEditableTarget(e.target)
+        isEditableTarget(e.target) ||
+        isEditableKeyboardTarget(e.target)
       ) {
         return;
       }
-      if (e.code === 'Space') {
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
-        handleTogglePlay();
-      } else if (e.key.toLowerCase() === 'n') {
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (e.key >= '1' && e.key <= '4') {
+        const target = WORKSPACE_KEYS[Number(e.key) - 1];
+        if (target) {
+          e.preventDefault();
+          setActiveWorkspace(target);
+        }
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      if (e.code === 'Space') {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toUpperCase();
+        if (tag !== 'BUTTON' && tag !== 'A') {
+          e.preventDefault();
+          handleTogglePlay();
+        }
+      } else if (lower === 'n') {
         e.preventDefault();
         handleStep();
-      } else if (e.key.toLowerCase() === 'r') {
+      } else if (lower === 'r') {
         e.preventDefault();
         handleReset();
+        window.dispatchEvent(new CustomEvent('verdict:reset-graph-view'));
+      } else if (lower === 'l') {
+        e.preventDefault();
+        setLocale((l) => (l === 'en' ? 'vi' : 'en'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -406,6 +434,8 @@ export function App() {
         onOpenCommandPalette={() => setCmdOpen(true)}
         onExportAuditBundle={handleExportAuditBundle}
         auditExportedRecently={auditExportedRecently}
+        shortcutsOpen={shortcutsOpen}
+        onToggleShortcuts={() => setShortcutsOpen((v) => !v)}
       />
 
       {/* Breathable Studio Workspace Container */}
@@ -736,6 +766,49 @@ export function App() {
           </div>
         </div>
       </footer>
+
+      {/* Studio Keyboard Shortcuts Legend Popover (?) */}
+      {shortcutsOpen && (
+        <div
+          data-testid="shortcuts-legend-panel"
+          role="dialog"
+          aria-label={locale === 'vi' ? 'Bảng phím tắt Studio' : 'Studio Keyboard Shortcuts'}
+          className="vg-panel fixed bottom-4 right-4 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl p-3.5 shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between border-b border-[var(--vg-border)] pb-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[var(--vg-accent)]">
+              <Keyboard className="h-3.5 w-3.5" />
+              {locale === 'vi' ? 'Phím Tắt Control Plane' : 'Control Plane Shortcuts'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="rounded border border-[var(--vg-border)] p-0.5 text-[var(--vg-text-muted)] hover:text-[var(--vg-text)]"
+              aria-label="Close shortcuts"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="space-y-1.5 font-mono text-[11px]">
+            {[
+              { k: '1-4', d: locale === 'vi' ? 'Chuyển tab DAG / Firewall / Routing / Audit' : 'Switch DAG / Firewall / Routing / Audit' },
+              { k: 'Space', d: locale === 'vi' ? 'Chạy / Tạm dừng kịch bản' : 'Play / Pause execution' },
+              { k: 'N', d: locale === 'vi' ? 'Chạy từng bước đơn' : 'Step single node' },
+              { k: 'R', d: locale === 'vi' ? 'Đặt lại kịch bản & góc đồ thị' : 'Reset run & graph camera' },
+              { k: 'L', d: locale === 'vi' ? 'Đổi ngôn ngữ EN / VI' : 'Toggle EN / VI language' },
+              { k: 'Ctrl+K', d: locale === 'vi' ? 'Mở Command Palette' : 'Open Command Palette' },
+              { k: '?', d: locale === 'vi' ? 'Hiện / Ẩn bảng phím tắt' : 'Toggle shortcuts legend' },
+            ].map((row) => (
+              <div key={row.k} className="flex items-center justify-between gap-2">
+                <span className="text-[var(--vg-text-muted)]">{row.d}</span>
+                <kbd className="shrink-0 rounded border border-[var(--vg-border)] bg-[var(--vg-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--vg-text)]">
+                  {row.k}
+                </kbd>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* CMD+K Quick Command Palette */}
       {cmdOpen && (

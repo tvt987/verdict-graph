@@ -22,6 +22,10 @@ import type { ControlPlaneRun, NodeId } from '../types/protocol';
 import type { Translations } from '../i18n/translations';
 import type { RedTeamSimulationResult } from '../engine/redTeamClassifier';
 import {
+  clampFrameDeltaSeconds,
+  createFrameTelemetryMeter,
+} from '../engine/wave9Smoothness';
+import {
   DEBUGGER_NODE_H,
   DEBUGGER_NODE_W,
   DEBUGGER_VIEWBOX,
@@ -180,6 +184,8 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   const [showAllWireRows, setShowAllWireRows] = useState(false);
 
   // Pointer interaction state: dragging a node OR panning canvas
+  const stageRef = useRef<HTMLElement | null>(null);
+  const fpsPillRef = useRef<HTMLSpanElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [dragState, setDragState] = useState<
     | { mode: 'pan'; startClientX: number; startClientY: number; origPanX: number; origPanY: number }
@@ -200,20 +206,103 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   const prevScenarioRef = useRef(run.scenario_id);
   const prevRedTeamIdRef = useRef<string | null>(null);
 
-  // 60fps real-time physics & protocol packet stream loop
+  // 60fps / 120Hz real-time physics & protocol packet stream loop with visibilitychange + IntersectionObserver gating
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let isVisibleInViewport = true;
+    let isLoopActive = false;
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let reducedMotion = motionQuery ? motionQuery.matches : false;
+    const fpsMeter = createFrameTelemetryMeter(500);
+
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      isLoopActive = false;
+      if (fpsPillRef.current) fpsPillRef.current.textContent = 'IDLE · 0 GPU';
+    };
 
     const tick = (now: number) => {
-      const dtSec = Math.min(0.05, Math.max(0.008, (now - lastTs) / 1000));
+      if (document.hidden || !isVisibleInViewport) {
+        stopLoop();
+        return;
+      }
+      const dtSec = clampFrameDeltaSeconds(now, lastTs, 0.05);
       lastTs = now;
-      setDbg((prev) => advanceDebuggerTick(prev, dtSec));
+      const sample = fpsMeter.recordFrame(now);
+      if (sample && fpsPillRef.current) {
+        fpsPillRef.current.textContent = `${sample.fps} FPS · ${sample.frameTimeMs.toFixed(1)}ms`;
+      }
+      const effectiveDt = dtSec * (reducedMotion ? 0.25 : 1);
+      if (effectiveDt > 0) {
+        setDbg((prev) => advanceDebuggerTick(prev, effectiveDt));
+      }
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    const startLoop = () => {
+      if (isLoopActive || document.hidden || !isVisibleInViewport) return;
+      isLoopActive = true;
+      lastTs = performance.now();
+      fpsMeter.reset(lastTs);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    };
+
+    const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+    };
+
+    const handleResetGraphView = () => {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+    };
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined' && stageRef.current
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isVisibleInViewport = entry.isIntersecting;
+              if (isVisibleInViewport && !document.hidden) {
+                startLoop();
+              } else {
+                stopLoop();
+              }
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    if (stageRef.current) {
+      observer?.observe(stageRef.current);
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    motionQuery?.addEventListener('change', handleReducedMotionChange);
+    window.addEventListener('verdict:reset-graph-view', handleResetGraphView);
+    startLoop();
+
+    return () => {
+      stopLoop();
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionQuery?.removeEventListener('change', handleReducedMotionChange);
+      window.removeEventListener('verdict:reset-graph-view', handleResetGraphView);
+    };
   }, []);
 
   // Sync left-rail scenario picks into live interactive canvas impulses
@@ -405,6 +494,7 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   return (
     <div className="flex flex-col gap-4">
       <section
+        ref={stageRef}
         data-testid="interactive-debugger-stage"
         className="vg-panel relative overflow-hidden rounded-xl"
       >
@@ -446,6 +536,14 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
                   : dbg.executionMode === 'PAUSED_MANUAL'
                     ? 'STREAM PAUSED'
                     : `${dbg.packets.length} LIVE PACKETS · 60FPS`}
+              </span>
+              <span
+                data-testid="debugger-fps-pill"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--vg-text-muted)]"
+                title="Live throttled frame telemetry (500ms window, pauses automatically when hidden or off-screen)"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span ref={fpsPillRef}>60 FPS · 16.7ms</span>
               </span>
               {dbg.metrics.blockedAttacks > 0 && (
                 <span

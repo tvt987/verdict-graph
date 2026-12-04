@@ -28,6 +28,12 @@ export default defineConfig({
             return 'vendor';
           }
           if (
+            id.includes('/src/components/ExecutionGraph') ||
+            id.includes('\\src\\components\\ExecutionGraph')
+          ) {
+            return 'graph-stage';
+          }
+          if (
             id.includes('/src/engine/') ||
             id.includes('\\src\\engine\\') ||
             id.includes('/src/engines/') ||

@@ -294,6 +294,7 @@ export const EnterpriseLicenseModal: React.FC<EnterpriseLicenseModalProps> = ({
                     data-testid="license-vietqr-img"
                     src={quote.vietQrUrl}
                     alt={`MBBank VietQR for ${quote.accountHolder} ${quote.accountNumber}`}
+                    decoding="async"
                     className="h-56 w-auto max-w-full object-contain"
                     onError={() => setQrFailed(true)}
                   />

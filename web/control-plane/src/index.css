@@ -69,7 +69,19 @@ body {
   color: var(--vg-text);
   font-family: var(--font-sans);
   overflow-x: hidden;
+  overscroll-behavior: contain;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+a,
+[role='tab'] {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 
 /* Smooth View Transitions API reveal */
@@ -282,4 +294,24 @@ html.light .text-indigo-400 {
   background-color: var(--vg-code-bg);
   border: 1px solid var(--vg-border);
   font-family: var(--font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .edge-flow-active,
+  .edge-flow-cyclic,
+  .node-halo-pulse,
+  .node-halo-outer,
+  .shield-shockwave-ring,
+  .attack-beacon-pulse,
+  .animate-pulse,
+  .animate-spin {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

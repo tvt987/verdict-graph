@@ -6,6 +6,7 @@ import {
   Download,
   FileSearch,
   Globe,
+  Keyboard,
   Moon,
   ShieldAlert,
   Sliders,
@@ -27,6 +28,8 @@ interface TopBarProps {
   onOpenCommandPalette: () => void;
   onExportAuditBundle: () => void;
   auditExportedRecently: boolean;
+  shortcutsOpen: boolean;
+  onToggleShortcuts: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -40,6 +43,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenCommandPalette,
   onExportAuditBundle,
   auditExportedRecently,
+  shortcutsOpen,
+  onToggleShortcuts,
 }) => {
   const isDark = theme === 'dark';
 
@@ -191,6 +196,24 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span>{t.exportAuditBtn}</span>
                 </>
               )}
+            </button>
+
+            {/* Studio Keyboard Shortcuts Legend Trigger (?) */}
+            <button
+              type="button"
+              onClick={onToggleShortcuts}
+              data-testid="shortcuts-trigger"
+              aria-expanded={shortcutsOpen}
+              className={`hidden items-center gap-1 rounded-lg border px-2 py-1.5 font-mono text-[11px] font-medium transition-colors sm:flex ${
+                shortcutsOpen
+                  ? 'border-[var(--vg-accent-border)] bg-[var(--vg-accent-soft)] text-[var(--vg-accent)]'
+                  : 'border-[var(--vg-border)] bg-[var(--vg-surface)] text-[var(--vg-text-muted)] hover:border-[var(--vg-accent-border)] hover:text-[var(--vg-text)]'
+              }`}
+              aria-label={locale === 'vi' ? 'Bảng phím tắt Studio' : 'Studio Keyboard Shortcuts'}
+              title={locale === 'vi' ? 'Phím tắt (?)' : 'Shortcuts (?)'}
+            >
+              <Keyboard className="h-3 w-3" />
+              <span>?</span>
             </button>
 
             {/* CMD+K Quick Dispatch */}
