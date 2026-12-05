@@ -112,7 +112,7 @@ export const VerdictOutputPanel: React.FC<VerdictOutputPanelProps> = ({
                     {cit.protocol}
                   </span>
                 </div>
-                <p className="truncate font-mono text-[10px] text-[var(--vg-text)]">{cit.source}</p>
+                <p className="break-words font-mono text-[10px] text-[var(--vg-text)]">{cit.source}</p>
                 <p className="mt-0.5 text-[11px] text-[var(--vg-text-muted)]">{cit.excerpt}</p>
               </div>
             </div>

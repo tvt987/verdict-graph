@@ -359,7 +359,7 @@ export const PromptFirewallLab: React.FC<PromptFirewallLabProps> = ({ t, locale 
                       +{finding.weight} RISK · {finding.severity}
                     </span>
                   </div>
-                  <p className="mt-0.5 truncate text-[var(--vg-text-muted)]">
+                  <p className="mt-0.5 break-words text-[var(--vg-text-muted)]">
                     Match: <span className="text-[var(--vg-text)]">{finding.matchedText}</span>
                   </p>
                   <p className="mt-0.5 text-sky-400">{finding.remediation}</p>
@@ -636,7 +636,7 @@ export const PromptFirewallLab: React.FC<PromptFirewallLabProps> = ({ t, locale 
                     ) : (
                       <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
                     )}
-                    <span className="truncate font-semibold">{step.label}</span>
+                    <span className="break-words font-semibold">{step.label}</span>
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[9px]">
                     {isDowngraded ? (

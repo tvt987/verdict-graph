@@ -153,7 +153,7 @@ const RaceLaneCard: React.FC<{ track: BranchRaceTrack; isFork: boolean }> = ({
             )}`}
           >
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate font-mono text-[9.5px] font-bold">
+              <span className="break-words font-mono text-[9.5px] font-bold">
                 {STEP_SHORT_LABEL[step.nodeId] ?? step.nodeTitle}
               </span>
               {step.status === 'blocked_safe' && (
@@ -164,7 +164,7 @@ const RaceLaneCard: React.FC<{ track: BranchRaceTrack; isFork: boolean }> = ({
               )}
             </div>
             <div className="mt-1 flex items-center justify-between font-mono text-[9px] opacity-85">
-              <span className="truncate">{step.modelUsed.replace('claude-3.7-', 'c3.7-')}</span>
+              <span className="break-words">{step.modelUsed.replace('claude-3.7-', 'c3.7-')}</span>
               <span className="shrink-0 font-semibold">{step.latencyMs}ms</span>
             </div>
           </div>

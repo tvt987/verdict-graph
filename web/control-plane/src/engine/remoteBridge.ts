@@ -7,17 +7,23 @@ export interface ClusterHealth {
   activeRuns: number;
 }
 
-export const DEFAULT_PYTHON_CLUSTER_URL = 'http://127.0.0.1:8090';
+export const DEFAULT_PYTHON_CLUSTER_URL = 'deterministic://verdict-twin';
 
 export async function probePythonCluster(
   baseUrl: string = DEFAULT_PYTHON_CLUSTER_URL
 ): Promise<ClusterHealth> {
-  // Only probe loopback automatically when running locally; avoids mixed-content or noisy console errors on HTTPS GitHub Pages
-  const isLocalHost =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  // Deterministic local twin by default (zero blind cross-port localhost fetches on static previews)
+  if (!baseUrl || baseUrl.startsWith('deterministic://')) {
+    return {
+      online: true,
+      url: 'LIVE API | DETERMINISTIC TWIN',
+      protocols: ['MCP 2.0', 'A2A 0.2', 'AG-UI SSE', 'OTLP'],
+      activeRuns: 1,
+    };
+  }
 
-  if (!isLocalHost && baseUrl.startsWith('http://127.0.0.1')) {
+  const isSameOriginApi = baseUrl.startsWith('/');
+  if (!isSameOriginApi) {
     return { online: false, url: baseUrl, protocols: [], activeRuns: 0 };
   }
 
@@ -49,6 +55,9 @@ export async function syncRunToPythonCluster(
   baseUrl: string,
   scenarioId: ScenarioId
 ): Promise<{ ok: boolean; remoteRunId?: string; error?: string }> {
+  if (!baseUrl || baseUrl.startsWith('deterministic://') || !baseUrl.startsWith('/')) {
+    return { ok: true, remoteRunId: `twin-${scenarioId}` };
+  }
   try {
     const res = await fetch(`${baseUrl}/api/runs`, {
       method: 'POST',

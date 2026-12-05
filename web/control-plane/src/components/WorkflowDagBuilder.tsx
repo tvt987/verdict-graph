@@ -719,7 +719,7 @@ export const WorkflowDagBuilder: React.FC<WorkflowDagBuilderProps> = ({ t, local
                       <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
                       <span className="font-bold text-sky-400">#{step.stepIndex}</span>
                       <span className="font-semibold text-[var(--vg-text)]">{step.title}</span>
-                      <span className="hidden truncate text-[var(--vg-text-muted)] md:inline">
+                      <span className="hidden break-words text-[var(--vg-text-muted)] md:inline">
                         — {step.outputSummary}
                       </span>
                     </div>

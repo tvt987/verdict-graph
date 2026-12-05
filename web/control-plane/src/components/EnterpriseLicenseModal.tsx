@@ -81,7 +81,7 @@ export const EnterpriseLicenseModal: React.FC<EnterpriseLicenseModalProps> = ({
   return (
     <div
       data-testid="enterprise-license-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-3 sm:p-6"
       onClick={onClose}
     >
       <div
@@ -341,9 +341,9 @@ export const EnterpriseLicenseModal: React.FC<EnterpriseLicenseModalProps> = ({
                   type="button"
                   data-testid="license-copy-ref-btn"
                   onClick={() => handleCopy(quote.transferReference, 'ref')}
-                  className="flex items-center gap-1 truncate font-semibold text-amber-400 hover:underline"
+                  className="flex items-center gap-1 font-semibold text-amber-400 hover:underline"
                 >
-                  <span className="truncate">{quote.transferReference}</span>
+                  <span>{quote.transferReference}</span>
                   {copiedField === 'ref' ? (
                     <Check className="h-3 w-3 shrink-0 text-emerald-400" />
                   ) : (

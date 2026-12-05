@@ -1,4 +1,4 @@
-"""Verdict Graph v5.0 FastAPI Multi-Agent Control Plane API."""
+"""Verdict Graph FastAPI Multi-Agent Control Plane & Graph Forensics API."""
 
 from __future__ import annotations
 
@@ -22,6 +22,14 @@ from .dag_engine import (
     scan_prompt_owasp,
     validate_and_run_dag,
 )
+from .forensics_engine import (
+    Cp02ForkDiffRequest,
+    Cp02ForkDiffResponse,
+    ForensicsAnalyzeRequest,
+    ForensicsAnalyzeResponse,
+    analyze_graph_forensics,
+    compute_cp02_fork_diff,
+)
 from .routing_engine import (
     ARENA_MODEL_PROFILES,
     ParetoOptimizeRequest,
@@ -32,12 +40,12 @@ from .routing_engine import (
 
 
 app = FastAPI(
-    title="Verdict Graph v5.0 Multi-Agent Control Plane API",
+    title="Verdict Graph Multi-Agent Control Plane & Forensics API",
     version=__version__,
     description=(
         "Production Python 3.12 FastAPI control plane exposing deterministic DAG validation & cycle detection, "
         "Token/USD Budget Circuit Breakers, OWASP LLM01-LLM10 Prompt Firewall scanning, FinOps Pareto routing, "
-        "and Multi-Model Cascading Pareto Arena optimization."
+        "Multi-Model Cascading Pareto Arena optimization, CP-02 RFC 6902 State Diffs, and PageRank/Tarjan/Benford/Taint Graph Forensics."
     ),
 )
 
@@ -65,6 +73,8 @@ def health() -> dict[str, Any]:
             "owasp-llm-top10-prompt-firewall",
             "finops-pareto-model-router",
             "multi-model-pareto-cascade-arena",
+            "cp02-rfc6902-state-diff",
+            "pagerank-tarjan-benford-taint-forensics",
         ],
     }
 
@@ -83,6 +93,16 @@ def dag_validate_and_run(req: DagRunRequest) -> DagRunResponse:
                 "cycle_nodes": exc.cycle_nodes,
             },
         ) from exc
+
+
+@app.post(
+    "/api/v1/dag/cp02-diff",
+    response_model=Cp02ForkDiffResponse,
+    tags=["DAG Engine"],
+)
+def dag_cp02_diff(req: Cp02ForkDiffRequest) -> Cp02ForkDiffResponse:
+    """Compute immutable CP-02 checkpoint fork RFC 6902 JSON Patch diff and USD/token/latency deltas."""
+    return compute_cp02_fork_diff(req)
 
 
 @app.post("/api/v1/firewall/scan", response_model=FirewallScanResponse, tags=["Prompt Firewall"])
@@ -114,3 +134,13 @@ def routing_pareto_optimize(req: ParetoOptimizeRequest) -> ParetoOptimizeRespons
                 "message": exc.message,
             },
         ) from exc
+
+
+@app.post(
+    "/api/v1/forensics/analyze",
+    response_model=ForensicsAnalyzeResponse,
+    tags=["Graph Forensics"],
+)
+def forensics_analyze(req: ForensicsAnalyzeRequest) -> ForensicsAnalyzeResponse:
+    """Compute PageRank centrality, Tarjan circular rings, Benford structuring chi-square, and multi-hop taint propagation."""
+    return analyze_graph_forensics(req)

@@ -321,9 +321,9 @@ export const WireInspector: React.FC<WireInspectorProps> = ({
                             : 'border-[var(--vg-border)] bg-[var(--vg-surface)] hover:border-sky-400/30'
                         }`}
                       >
-                        <div className="col-span-5 truncate font-mono text-[10px]">
-                          <p className="truncate font-semibold text-[var(--vg-text)]">{span.name}</p>
-                          <p className="truncate text-[9px] text-[var(--vg-text-dim)]">
+                        <div className="col-span-5 break-words font-mono text-[10px]">
+                          <p className="break-words font-semibold text-[var(--vg-text)]">{span.name}</p>
+                          <p className="break-words text-[9px] text-[var(--vg-text-dim)]">
                             {span.attributes['gen_ai.request.model']} · $
                             {span.attributes['verdict.finops.cost_usd'].toFixed(4)}
                           </p>
@@ -361,8 +361,8 @@ export const WireInspector: React.FC<WireInspectorProps> = ({
                           key={k}
                           className="flex items-center justify-between gap-2 rounded bg-[var(--vg-code-bg)] px-2 py-1 font-mono text-[10px]"
                         >
-                          <span className="truncate text-[var(--vg-text-muted)]">{k}</span>
-                          <span className="truncate font-semibold text-[var(--vg-text)]">
+                          <span className="break-words text-[var(--vg-text-muted)]">{k}</span>
+                          <span className="break-words font-semibold text-[var(--vg-text)]">
                             {String(v)}
                           </span>
                         </div>

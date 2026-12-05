@@ -317,10 +317,10 @@ export const RedTeamSandbox: React.FC<RedTeamSandboxProps> = ({
                       )}
                     </div>
                   </div>
-                  <p className="mt-0.5 truncate font-display text-[11.5px] font-semibold text-[var(--vg-text)]">
+                  <p className="mt-0.5 break-words font-display text-[11.5px] font-semibold text-[var(--vg-text)]">
                     {locale === 'vi' ? probe.nameVi : probe.name}
                   </p>
-                  <p className="mt-0.5 truncate font-mono text-[8.5px] text-[var(--vg-text-dim)]">
+                  <p className="mt-0.5 break-words font-mono text-[8.5px] text-[var(--vg-text-dim)]">
                     {res?.triggeredRules.join(', ') || probe.targetChannel}
                   </p>
                 </button>
@@ -343,7 +343,7 @@ export const RedTeamSandbox: React.FC<RedTeamSandboxProps> = ({
                   {selectedProbeResult.guardrailLatencyMs}ms
                 </span>
               </div>
-              <p className="mt-1 truncate text-[9.5px] text-[var(--vg-text)]">
+              <p className="mt-1 break-words text-[9.5px] text-[var(--vg-text)]">
                 MATCH: <span className="text-amber-300">{selectedProbeResult.matchedSnippet}</span>
               </p>
               <p className="mt-0.5 text-[9.5px] text-[var(--vg-text-muted)]">
@@ -385,7 +385,7 @@ export const RedTeamSandbox: React.FC<RedTeamSandboxProps> = ({
                     <span className="font-mono text-[9px] font-bold tracking-wider text-rose-400">
                       {preset.code}
                     </span>
-                    <span className="truncate font-mono text-[9px] text-[var(--vg-text-dim)]">
+                    <span className="break-words font-mono text-[9px] text-[var(--vg-text-dim)]">
                       {preset.targetChannel.split('//')[0]}
                     </span>
                   </div>

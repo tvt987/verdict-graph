@@ -78,7 +78,7 @@ export function createFrameTelemetryMeter(windowMs = 500): FrameTelemetryMeter {
       const elapsed = nowMs - windowStartMs;
       if (elapsed < windowMs) return null;
 
-      const fps = Math.max(1, Math.min(240, Math.round((frameCount * 1000) / elapsed)));
+      const fps = Math.max(1, Math.min(60, Math.round((frameCount * 1000) / elapsed)));
       const frameTimeMs = Number((elapsed / frameCount).toFixed(1));
       windowStartMs = nowMs;
       frameCount = 0;

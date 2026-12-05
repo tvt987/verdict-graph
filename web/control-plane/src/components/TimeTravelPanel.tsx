@@ -332,7 +332,7 @@ export const TimeTravelPanel: React.FC<TimeTravelPanelProps> = ({
                               <div className="font-mono text-[10px] font-bold">
                                 {cp.checkpoint_id}
                               </div>
-                              <div className="max-w-[110px] truncate font-mono text-[9px] opacity-80">
+                              <div className="max-w-[110px] break-words font-mono text-[9px] opacity-80">
                                 {cp.node_id.replace(/_/g, ' ')}
                               </div>
                             </button>
@@ -588,13 +588,13 @@ export const TimeTravelPanel: React.FC<TimeTravelPanelProps> = ({
                           key={entry.path}
                           className="grid grid-cols-12 items-center gap-1.5 rounded border border-[var(--vg-border)] bg-[var(--vg-panel)] px-2 py-1"
                         >
-                          <span className="col-span-4 truncate font-bold text-sky-400">
+                          <span className="col-span-4 break-words font-bold text-sky-400">
                             {entry.path}
                           </span>
-                          <span className="col-span-4 truncate text-rose-400 line-through">
+                          <span className="col-span-4 break-words text-rose-400 line-through">
                             {entry.before === undefined ? '(unset)' : JSON.stringify(entry.before)}
                           </span>
-                          <span className="col-span-4 truncate font-semibold text-emerald-400">
+                          <span className="col-span-4 break-words font-semibold text-emerald-400">
                             {entry.after === undefined ? '(removed)' : JSON.stringify(entry.after)}
                           </span>
                         </div>

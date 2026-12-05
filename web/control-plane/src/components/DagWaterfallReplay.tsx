@@ -207,7 +207,7 @@ export const DagWaterfallReplay: React.FC<DagWaterfallReplayProps> = ({ t, run }
             <p className="flex items-center gap-1 text-[8.5px] text-[var(--vg-text-dim)]">
               <GitBranch className="h-3 w-3 text-purple-400" /> ACTIVE NODE
             </p>
-            <p className="mt-0.5 truncate text-xs font-bold text-[var(--vg-text)]">
+            <p className="mt-0.5 break-words text-xs font-bold text-[var(--vg-text)]">
               {frame.activeStep ? frame.activeStep.label : 'READY (STEP 0)'}
             </p>
           </div>
@@ -265,14 +265,14 @@ export const DagWaterfallReplay: React.FC<DagWaterfallReplayProps> = ({ t, run }
                     <span className={`font-bold ${TONE_TEXT_CLASSES[step.branchTone]}`}>
                       #{step.stepIndex}
                     </span>
-                    <span className="truncate font-semibold text-[var(--vg-text)]">
+                    <span className="break-words font-semibold text-[var(--vg-text)]">
                       {step.label}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[8.5px] text-[var(--vg-text-dim)]">
                     <span className={TONE_TEXT_CLASSES[step.branchTone]}>{step.branchId}</span>
                     <span>·</span>
-                    <span className="truncate">{step.model}</span>
+                    <span className="break-words">{step.model}</span>
                   </div>
                 </div>
 
@@ -331,7 +331,7 @@ export const DagWaterfallReplay: React.FC<DagWaterfallReplayProps> = ({ t, run }
                     ${(live?.liveCostUsd ?? 0).toFixed(4)}
                   </span>
                 </div>
-                <p className="mt-1 truncate text-[8.5px] text-[var(--vg-text-dim)]">
+                <p className="mt-1 break-words text-[8.5px] text-[var(--vg-text-dim)]">
                   Bottleneck: {rollup.bottleneckNode}
                 </p>
               </div>

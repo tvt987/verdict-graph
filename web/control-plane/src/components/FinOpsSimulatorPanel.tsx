@@ -196,10 +196,10 @@ export const FinOpsSimulatorPanel: React.FC<FinOpsSimulatorPanelProps> = ({
               }`}
             >
               <div className="min-w-0">
-                <p className="truncate font-mono text-[10px] font-bold tracking-wide">
+                <p className="break-words font-mono text-[10px] font-bold tracking-wide">
                   {item.label}
                 </p>
-                <p className="mt-0.5 truncate font-mono text-[8.5px] text-[var(--vg-text-dim)]">
+                <p className="mt-0.5 break-words font-mono text-[8.5px] text-[var(--vg-text-dim)]">
                   {item.sub}
                 </p>
               </div>
@@ -524,7 +524,7 @@ export const FinOpsSimulatorPanel: React.FC<FinOpsSimulatorPanelProps> = ({
             {matrix.allocations.map((row) => (
               <div key={row.model.id} className="space-y-0.5">
                 <div className="grid grid-cols-12 items-center gap-1 text-[9.5px]">
-                  <span className="col-span-4 truncate font-semibold text-[var(--vg-text)]">
+                  <span className="col-span-4 break-words font-semibold text-[var(--vg-text)]">
                     {row.model.label}
                   </span>
                   <span className="col-span-2 text-right text-sky-400">{row.sharePct}%</span>

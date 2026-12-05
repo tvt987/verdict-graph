@@ -260,7 +260,7 @@ export const NodeInspectorModal: React.FC<NodeInspectorModalProps> = ({
             <div className="rounded border border-[var(--vg-border)] bg-[var(--vg-surface)] p-2.5 font-mono">
               <p className="text-[9px] text-[var(--vg-text-dim)]">CHECKPOINT / MODEL</p>
               <p className="mt-0.5 text-xs font-bold text-sky-400">{checkpoint.checkpoint_id}</p>
-              <p className="mt-0.5 truncate text-[9px] text-[var(--vg-text-muted)]">
+              <p className="mt-0.5 break-words text-[9px] text-[var(--vg-text-muted)]">
                 {String(matchingSpan?.attributes['gen_ai.request.model'] ?? node.protocolBadge)}
               </p>
             </div>
