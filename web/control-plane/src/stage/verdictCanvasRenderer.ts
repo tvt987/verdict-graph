@@ -9,6 +9,8 @@ import {
   type DebuggerNodeId,
   type ProtocolPacket,
 } from '../engines/interactiveGraphDebuggerEngine';
+import type { LivingWorldState } from '../engine/livingWorldDirector';
+import { paintLivingWorldLayer } from './livingWorldCanvasPainter';
 
 export type StageVisualMode = 'standard' | 'xray_cutaway' | 'shockwave_intercept';
 
@@ -78,6 +80,9 @@ export interface VerdictCanvasRenderParams {
   taintScores: Record<string, number>;
   firewallStrict: boolean;
   forkActive: boolean;
+  livingWorld?: LivingWorldState;
+  isVi?: boolean;
+  reducedMotion?: boolean;
 }
 
 const VB_X = -10;
@@ -120,6 +125,9 @@ export function renderVerdictCanvas(params: VerdictCanvasRenderParams): {
     taintScores,
     firewallStrict,
     forkActive,
+    livingWorld,
+    isVi = false,
+    reducedMotion = false,
   } = params;
 
   const targetBackingW = Math.max(1, Math.round(W * dpr));
@@ -374,7 +382,7 @@ export function renderVerdictCanvas(params: VerdictCanvasRenderParams): {
 
   ctx.fillStyle = isLight ? 'rgba(71, 85, 105, 0.74)' : 'rgba(148, 163, 184, 0.72)';
   for (let i = 0; i < SWIMLANES.length; i += 1) {
-    ctx.fillText(SWIMLANES[i].code, SWIMLANES[i].x0 + 14, DEBUGGER_VIEWBOX.height - 8);
+    ctx.fillText(SWIMLANES[i].code, SWIMLANES[i].x0 + 14, DEBUGGER_VIEWBOX.height - 4);
   }
   drawCalls += 2;
 
@@ -570,11 +578,25 @@ export function renderVerdictCanvas(params: VerdictCanvasRenderParams): {
   }
   drawCalls += 2;
 
+  // 3g. Wave 18 Living Policy & Verdict World (Human Actors, Observatory, Couriers & Seals)
+  if (livingWorld) {
+    drawCalls += paintLivingWorldLayer({
+      ctx,
+      isLight,
+      isVi,
+      reducedMotion,
+      livingWorld,
+      nodes,
+      nodeOrder,
+      edgeGeoms,
+    });
+  }
+
   ctx.restore();
   ctx.restore();
 
   return {
-    drawCalls: Math.min(38, Math.max(12, drawCalls)),
+    drawCalls: Math.min(48, Math.max(12, drawCalls)),
     totalTriangles: 3840,
   };
 }

@@ -36,6 +36,8 @@ import { ExecutionGraph } from './components/ExecutionGraph';
 
 // Single deferred below-the-fold chunk (`workbench-deep`, mounted +240ms after hero paint)
 const DeepWorkbench = lazy(() => import('./components/DeepWorkbench'));
+// On-demand lazy documentation dossier chunk (`project-docs`, mounted only when opened)
+const ProjectDocsDrawer = lazy(() => import('./components/ProjectDocsDrawer'));
 
 const SPEED_DELAY_MS: Record<SpeedMode, number> = {
   '0.5x': 1250,
@@ -68,6 +70,7 @@ export function App() {
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const [licenseOpen, setLicenseOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
 
   const [redTeamResult, setRedTeamResult] = useState<RedTeamSimulationResult | null>(null);
   const [exportTriggerSeq, setExportTriggerSeq] = useState<number>(0);
@@ -156,11 +159,13 @@ export function App() {
         setCmdOpen(false);
         setLicenseOpen(false);
         setShortcutsOpen(false);
+        setDocsOpen(false);
         return;
       }
       if (
         cmdOpen ||
         licenseOpen ||
+        docsOpen ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
@@ -203,7 +208,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cmdOpen, licenseOpen, handleReset, handleStep, handleTogglePlay]);
+  }, [cmdOpen, docsOpen, licenseOpen, handleReset, handleStep, handleTogglePlay]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -345,6 +350,8 @@ export function App() {
         auditExportedRecently={auditExportedRecently}
         shortcutsOpen={shortcutsOpen}
         onToggleShortcuts={() => setShortcutsOpen((v) => !v)}
+        docsOpen={docsOpen}
+        onOpenDocs={() => setDocsOpen(true)}
       />
 
       <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col gap-5 px-3.5 py-3.5 sm:px-5 sm:py-4">
@@ -511,6 +518,16 @@ export function App() {
             ))}
           </div>
         </div>
+      )}
+      {docsOpen && (
+        <Suspense fallback={null}>
+          <ProjectDocsDrawer
+            open={docsOpen}
+            locale={locale}
+            theme={theme}
+            onClose={() => setDocsOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

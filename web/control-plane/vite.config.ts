@@ -36,7 +36,7 @@ export default defineConfig({
     sourcemap: false,
     modulePreload: {
       resolveDependencies(_filename, deps) {
-        return deps.filter((dep) => !dep.includes('workbench-deep'));
+        return deps.filter((dep) => !dep.includes('workbench-deep') && !dep.includes('project-docs'));
       },
     },
     rollupOptions: {
@@ -45,6 +45,9 @@ export default defineConfig({
           const n = id.split('\\').join('/');
           if (n.includes('/node_modules/')) {
             return 'react-vendor';
+          }
+          if (n.includes('/src/components/ProjectDocsDrawer') || n.includes('/docs/')) {
+            return 'project-docs';
           }
           for (const pat of DEEP_WORKBENCH_PATTERNS) {
             if (n.includes(pat)) {

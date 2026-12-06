@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Activity,
+  BookOpen,
   Check,
   Command,
   Download,
@@ -31,6 +32,8 @@ interface TopBarProps {
   auditExportedRecently: boolean;
   shortcutsOpen: boolean;
   onToggleShortcuts: () => void;
+  docsOpen: boolean;
+  onOpenDocs: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -45,6 +48,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   auditExportedRecently,
   shortcutsOpen,
   onToggleShortcuts,
+  docsOpen,
+  onOpenDocs,
 }) => {
   const isDark = theme === 'dark';
   const isVi = locale === 'vi';
@@ -156,12 +161,25 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {/* Right Studio Utility Cluster */}
           <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenDocs}
+              data-testid="project-docs-launcher"
+              aria-expanded={docsOpen}
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--vg-accent-border)] bg-[var(--vg-accent-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--vg-accent)] transition-colors hover:bg-[var(--vg-surface-hover)] sm:px-2.5 sm:text-[11.5px]"
+              aria-label={isVi ? 'Mở Tài Liệu & Công Nghệ Dự Án' : 'Open Project Docs & Tech'}
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Docs</span>
+              <span className="hidden sm:inline">{isVi ? 'Tài Liệu' : 'Docs & Tech'}</span>
+            </button>
+
             {/* Phase 1 Auto-Discovery Target: Dark Mode / Light Mode */}
             <button
               type="button"
               onClick={onToggleTheme}
               data-testid="theme-toggle"
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--vg-text)] transition-colors hover:border-[var(--vg-accent-border)] hover:bg-[var(--vg-surface-hover)]"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 py-1 text-[11.5px] font-semibold text-[var(--vg-text)] transition-colors hover:border-[var(--vg-accent-border)] hover:bg-[var(--vg-surface-hover)] sm:px-2.5"
               aria-label={isDark ? 'Light Mode' : 'Dark Mode'}
             >
               {isDark ? (
@@ -169,7 +187,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               ) : (
                 <Moon className="h-3.5 w-3.5 text-indigo-600" />
               )}
-              <span>
+              <span className="hidden sm:inline">
                 {isDark
                   ? isVi
                     ? 'Nền Sáng'

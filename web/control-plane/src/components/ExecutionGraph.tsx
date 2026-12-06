@@ -18,8 +18,19 @@ import {
 import type { ControlPlaneRun, Locale, NodeId } from '../types/protocol';
 import type { Translations } from '../i18n/translations';
 import type { RedTeamSimulationResult } from '../engine/redTeamClassifier';
-import { clampDevicePixelRatio, clampFrameDeltaSeconds } from '../engine/wave9Smoothness';
+import {
+  clampDevicePixelRatio,
+  clampFrameDeltaSeconds,
+  prefersReducedMotion,
+} from '../engine/wave9Smoothness';
 import { createUnifiedPerfGuard } from '../engine/clientPerfTelemetryGuard';
+import {
+  advanceLivingWorldInPlace,
+  createInitialLivingWorldState,
+  selectLivingPhase,
+  toggleLivingAutoCycle,
+  type LivingPhaseId,
+} from '../engine/livingWorldDirector';
 import {
   computePageRankCentrality,
   propagateMultiHopTaint,
@@ -31,6 +42,7 @@ import {
   type StageVisualMode,
 } from '../stage/verdictCanvasRenderer';
 import { GraphOverlaySvg, type StudioSvgPalette } from '../stage/GraphOverlaySvg';
+import { LivingChoreographyBar } from '../stage/LivingChoreographyBar';
 import { StageTelemetryBanners } from '../stage/StageTelemetryBanners';
 import {
   DEBUGGER_VIEWBOX,
@@ -136,6 +148,9 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   const isVi = locale === 'vi';
   const [dbg, setDbg] = useState<GraphDebuggerState>(() => createInitialDebuggerState());
   const [visualMode, setVisualMode] = useState<StageVisualMode>('standard');
+  const [livingPhase, setLivingPhase] = useState<LivingPhaseId>('claim_ingest');
+  const [livingAutoCycle, setLivingAutoCycle] = useState<boolean>(true);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
@@ -193,9 +208,12 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     phaseSec: 0,
     shockwaveAgeSec: 0,
     ambientParticles: createInitialAmbientParticles(10),
+    livingWorld: createInitialLivingWorldState('claim_ingest', true),
     dbg,
     theme,
     visualMode,
+    isVi,
+    reducedMotion,
     pan,
     zoom,
     pagerankScores,
@@ -207,6 +225,8 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   simRef.current.dbg = dbg;
   simRef.current.theme = theme;
   simRef.current.visualMode = visualMode;
+  simRef.current.isVi = isVi;
+  simRef.current.reducedMotion = reducedMotion;
   simRef.current.pan = pan;
   simRef.current.zoom = zoom;
   simRef.current.pagerankScores = pagerankScores;
@@ -244,6 +264,9 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
       taintScores: s.taintScores,
       firewallStrict: s.dbg.checkpointState.firewallStrict,
       forkActive: Boolean(s.dbg.forkRace?.active),
+      livingWorld: s.livingWorld,
+      isVi: s.isVi,
+      reducedMotion: s.reducedMotion,
     });
     const cpuMs = Math.max(0.4, performance.now() - t0);
 
@@ -259,10 +282,25 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   const perfGuardInstanceRef = useRef<ReturnType<typeof createUnifiedPerfGuard> | null>(null);
   const requestCoalescedPaintRef = useRef<(() => void) | null>(null);
 
+  const handleSelectLivingPhase = useCallback((phase: LivingPhaseId) => {
+    simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, phase, false);
+    setLivingPhase(phase);
+    setLivingAutoCycle(false);
+    setVisualMode('standard');
+    perfGuardInstanceRef.current?.skipTransitionFrames(2);
+    requestCoalescedPaintRef.current?.();
+  }, []);
+
+  const handleToggleLivingAutoCycle = useCallback(() => {
+    simRef.current.livingWorld = toggleLivingAutoCycle(simRef.current.livingWorld);
+    setLivingAutoCycle(simRef.current.livingWorld.autoCycle);
+    requestCoalescedPaintRef.current?.();
+  }, []);
+
   useEffect(() => {
     perfGuardInstanceRef.current?.skipTransitionFrames(1);
     requestCoalescedPaintRef.current?.();
-  }, [dbg, pan, theme, visualMode, zoom]);
+  }, [dbg, isVi, livingPhase, pan, reducedMotion, theme, visualMode, zoom]);
 
   useEffect(() => {
     const perfGuard = createUnifiedPerfGuard({ skipFirstN: 5 });
@@ -273,7 +311,26 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     let dirtyRafId = 0;
     let paceTimerId = 0;
     let disposed = false;
+    let bgPaused = false;
+    let inView = true;
     let lastTs = performance.now();
+
+    const canAnimate = () => !disposed && !document.hidden && !bgPaused && inView;
+
+    const stopLoops = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (dirtyRafId) {
+        window.cancelAnimationFrame(dirtyRafId);
+        dirtyRafId = 0;
+      }
+      if (paceTimerId) {
+        window.clearTimeout(paceTimerId);
+        paceTimerId = 0;
+      }
+    };
 
     const requestImmediateRaf = () => {
       if (disposed || document.hidden || dirtyRafId !== 0) return;
@@ -300,10 +357,13 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     if (viewportBoxRef.current) resizeObserver?.observe(viewportBoxRef.current);
 
     const scheduleNext = () => {
-      if (disposed || document.hidden) return;
+      if (!canAnimate() || simRef.current.reducedMotion) return;
       if (perfGuard.isSoftware) {
         paceTimerId = window.setTimeout(() => {
-          if (!disposed) rafId = window.requestAnimationFrame(tick);
+          paceTimerId = 0;
+          if (canAnimate() && !simRef.current.reducedMotion) {
+            rafId = window.requestAnimationFrame(tick);
+          }
         }, 180);
       } else {
         rafId = window.requestAnimationFrame(tick);
@@ -311,50 +371,114 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     };
 
     const tick = (now: number) => {
-      if (disposed || document.hidden) return;
+      rafId = 0;
+      if (!canAnimate()) return;
       const dtSec = clampFrameDeltaSeconds(now, lastTs, 0.05);
       lastTs = now;
       const s = simRef.current;
-      if (s.dbg.executionMode === 'RUNNING') {
+      if (s.dbg.executionMode === 'RUNNING' && !s.reducedMotion) {
         s.phaseSec += dtSec;
         if (s.visualMode === 'shockwave_intercept') s.shockwaveAgeSec += dtSec;
         for (const ap of s.ambientParticles) ap.t = (ap.t + ap.speed * dtSec) % 1;
+        const nextAutoPhase = advanceLivingWorldInPlace(s.livingWorld, dtSec, s.reducedMotion);
+        if (nextAutoPhase) {
+          setLivingPhase(nextAutoPhase);
+        }
       }
       drawFrameNow(perfGuard);
       scheduleNext();
     };
 
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined' && stageRef.current
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              const visibleNow = entry ? entry.isIntersecting : true;
+              if (visibleNow === inView) return;
+              inView = visibleNow;
+              if (!inView) {
+                stopLoops();
+              } else {
+                lastTs = performance.now();
+                requestImmediateRaf();
+                scheduleNext();
+              }
+            },
+            { threshold: 0.02 }
+          )
+        : null;
+    if (stageRef.current) intersectionObserver?.observe(stageRef.current);
+
     const onVisibility = () => {
       if (document.hidden) {
-        if (rafId) window.cancelAnimationFrame(rafId);
-        if (dirtyRafId) window.cancelAnimationFrame(dirtyRafId);
-        dirtyRafId = 0;
-        if (paceTimerId) window.clearTimeout(paceTimerId);
+        stopLoops();
+      } else {
+        lastTs = performance.now();
+        requestImmediateRaf();
+        scheduleNext();
+      }
+    };
+
+    const onPauseBgWebgl = (ev: Event) => {
+      const detail = (ev as CustomEvent<boolean | { paused?: boolean } | undefined>).detail;
+      const nextPaused =
+        typeof detail === 'boolean'
+          ? detail
+          : typeof detail === 'object' && detail !== null && typeof detail.paused === 'boolean'
+            ? detail.paused
+            : !bgPaused;
+      bgPaused = nextPaused;
+      if (bgPaused) {
+        stopLoops();
+      } else {
+        lastTs = performance.now();
+        requestImmediateRaf();
+        scheduleNext();
+      }
+    };
+
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMotionChange = (ev: MediaQueryListEvent) => {
+      simRef.current.reducedMotion = ev.matches;
+      setReducedMotion(ev.matches);
+      if (ev.matches) {
+        stopLoops();
+        requestImmediateRaf();
       } else {
         lastTs = performance.now();
         scheduleNext();
       }
     };
+    motionQuery?.addEventListener?.('change', onMotionChange);
 
     const onResetView = () => {
       setZoom(1);
       setPan({ x: 0, y: 0 });
       setVisualMode('standard');
+      simRef.current.livingWorld = createInitialLivingWorldState('claim_ingest', true);
+      setLivingPhase('claim_ingest');
+      setLivingAutoCycle(true);
     };
 
     requestImmediateRaf();
     scheduleNext();
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('tvt:pause-bg-webgl', onPauseBgWebgl);
     window.addEventListener('verdict:reset-graph-view', onResetView);
 
     return () => {
       disposed = true;
       requestCoalescedPaintRef.current = null;
-      if (rafId) window.cancelAnimationFrame(rafId);
-      if (dirtyRafId) window.cancelAnimationFrame(dirtyRafId);
-      if (paceTimerId) window.clearTimeout(paceTimerId);
+      stopLoops();
       resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      motionQuery?.removeEventListener?.('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('tvt:pause-bg-webgl', onPauseBgWebgl);
       window.removeEventListener('verdict:reset-graph-view', onResetView);
       const latest = perfGuard.getLatest();
       publishStageMetrics(latest.fps, latest.cpuMs, 24, 3840, true);
@@ -384,15 +508,25 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     if (run.scenario_id === 'prompt_injection') {
       setVisualMode('shockwave_intercept');
       simRef.current.shockwaveAgeSec = 0;
+      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'contradiction_probe', true);
+      setLivingPhase('contradiction_probe');
       setDbg((prev) => ({
         ...injectFaultOnEdge(prev, 'e-rag-firewall', 'PROMPT_INJECTION'),
         forkRace: null,
       }));
     } else if (run.scenario_id === 'hallucination_fork') {
       setVisualMode('xray_cutaway');
+      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'policy_adjudicate', true);
+      setLivingPhase('policy_adjudicate');
       setDbg((prev) => completeForkRaceInstant(launchDualForkRace(prev)));
+    } else if (run.scenario_id === 'a2a_financial_audit') {
+      setVisualMode('standard');
+      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'signed_verdict', true);
+      setLivingPhase('signed_verdict');
     } else if (run.scenario_id === 'outage_rollback') {
       setVisualMode('standard');
+      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'claim_ingest', true);
+      setLivingPhase('claim_ingest');
       setDbg((prev) => injectFaultOnEdge(prev, 'e-planner-mcp', 'TOOL_TIMEOUT_429'));
     } else {
       setVisualMode('standard');
@@ -806,10 +940,19 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
           </div>
         </div>
 
+        <LivingChoreographyBar
+          isVi={isVi}
+          activePhase={livingPhase}
+          autoCycle={livingAutoCycle}
+          reducedMotion={reducedMotion}
+          onSelectPhase={handleSelectLivingPhase}
+          onToggleAutoCycle={handleToggleLivingAutoCycle}
+        />
+
         <div
           ref={viewportBoxRef}
           onWheel={handleStageWheel}
-          className="relative h-[280px] w-full select-none bg-[var(--vg-bg)] sm:h-[460px] lg:h-[560px]"
+          className="relative h-[280px] w-full select-none bg-[var(--vg-bg)] sm:h-[460px] lg:h-[550px]"
         >
           <canvas ref={canvasRef} data-testid="verdict-gpu-canvas" className="block h-full w-full" />
 
