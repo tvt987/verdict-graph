@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GitFork,
   Layers,
@@ -12,6 +12,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -34,7 +36,11 @@ import {
 import {
   computePageRankCentrality,
   propagateMultiHopTaint,
-} from '../engine/graphForensicsEngine';
+} from '../engine/graphCentralityCore';
+import {
+  createVerdictAudioFoley,
+  type VerdictAudioFoleyEngine,
+} from '../engines/verdictAudioFoley';
 import {
   createInitialAmbientParticles,
   publishStageMetrics,
@@ -76,6 +82,7 @@ interface ExecutionGraphProps {
   redTeamOverlay?: RedTeamSimulationResult | null;
   onClearRedTeamOverlay?: () => void;
   externalVisualTrigger?: { mode: StageVisualMode; seq: number } | null;
+  docsOpen?: boolean;
 }
 
 const FAULT_BUTTONS: Array<{
@@ -144,12 +151,14 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   redTeamOverlay = null,
   onClearRedTeamOverlay,
   externalVisualTrigger = null,
+  docsOpen = false,
 }) => {
   const isVi = locale === 'vi';
   const [dbg, setDbg] = useState<GraphDebuggerState>(() => createInitialDebuggerState());
   const [visualMode, setVisualMode] = useState<StageVisualMode>('standard');
   const [livingPhase, setLivingPhase] = useState<LivingPhaseId>('claim_ingest');
   const [livingAutoCycle, setLivingAutoCycle] = useState<boolean>(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -160,6 +169,14 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fpsPillRef = useRef<HTMLSpanElement | null>(null);
+  const foleyRef = useRef<VerdictAudioFoleyEngine | null>(null);
+  const docsOpenRef = useRef<boolean>(docsOpen);
+  docsOpenRef.current = docsOpen;
+
+  if (!foleyRef.current) {
+    // Muted by default: allocates ZERO AudioContext until explicit user opt-in click
+    foleyRef.current = createVerdictAudioFoley();
+  }
 
   const [dragState, setDragState] = useState<
     | { mode: 'pan'; startClientX: number; startClientY: number; origPanX: number; origPanY: number }
@@ -178,31 +195,37 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   const palette = useMemo(() => getStudioPalette(theme), [theme]);
   const isLight = theme === 'light';
 
+  // Defer non-urgent PageRank & multi-hop taint graph recalculations for <16ms INP
+  const deferredEdges = useDeferredValue(dbg.edges);
+  const deferredNodeOrder = useDeferredValue(dbg.nodeOrder);
+  const deferredVisualMode = useDeferredValue(visualMode);
+  const deferredFirewallStrict = useDeferredValue(dbg.checkpointState.firewallStrict);
+
   const pagerankScores = useMemo(
     () =>
       computePageRankCentrality(
-        dbg.nodeOrder,
-        dbg.edges.map((e) => ({ source: e.from, target: e.to, weight: 1.0 })),
+        deferredNodeOrder,
+        deferredEdges.map((e) => ({ source: e.from, target: e.to, weight: 1.0 })),
         0.85
       ).scores,
-    [dbg.edges, dbg.nodeOrder]
+    [deferredEdges, deferredNodeOrder]
   );
 
   const taintScores = useMemo(() => {
-    const forward = dbg.edges
+    const forward = deferredEdges
       .filter((e) => !e.cyclic)
       .map((e) => ({ source: e.from, target: e.to, transmission: 1.0 }));
     return propagateMultiHopTaint(
-      dbg.nodeOrder,
+      deferredNodeOrder,
       forward,
-      visualMode === 'shockwave_intercept' || visualMode === 'xray_cutaway'
+      deferredVisualMode === 'shockwave_intercept' || deferredVisualMode === 'xray_cutaway'
         ? { hybrid_rag: 1.0, planner_agent: 0.72 }
         : { hybrid_rag: 0.25 },
-      dbg.checkpointState.firewallStrict ? ['owasp_firewall', 'code_sql_sandbox'] : [],
+      deferredFirewallStrict ? ['owasp_firewall', 'code_sql_sandbox'] : [],
       0.85,
       6
     ).taint_scores;
-  }, [dbg.checkpointState.firewallStrict, dbg.edges, dbg.nodeOrder, visualMode]);
+  }, [deferredEdges, deferredFirewallStrict, deferredNodeOrder, deferredVisualMode]);
 
   const simRef = useRef({
     phaseSec: 0,
@@ -281,21 +304,39 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
 
   const perfGuardInstanceRef = useRef<ReturnType<typeof createUnifiedPerfGuard> | null>(null);
   const requestCoalescedPaintRef = useRef<(() => void) | null>(null);
+  const syncDocsPauseRef = useRef<((pausedByDocs: boolean) => void) | null>(null);
+
+  const handleToggleSound = useCallback(() => {
+    const engine = foleyRef.current;
+    if (!engine) return;
+    const nextEnabled = engine.toggle();
+    setSoundEnabled(nextEnabled);
+  }, []);
 
   const handleSelectLivingPhase = useCallback((phase: LivingPhaseId) => {
     simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, phase, false);
-    setLivingPhase(phase);
-    setLivingAutoCycle(false);
-    setVisualMode('standard');
+    foleyRef.current?.playPhaseTransition(phase);
+    startTransition(() => {
+      setLivingPhase(phase);
+      setLivingAutoCycle(false);
+      setVisualMode('standard');
+    });
     perfGuardInstanceRef.current?.skipTransitionFrames(2);
     requestCoalescedPaintRef.current?.();
   }, []);
 
   const handleToggleLivingAutoCycle = useCallback(() => {
     simRef.current.livingWorld = toggleLivingAutoCycle(simRef.current.livingWorld);
-    setLivingAutoCycle(simRef.current.livingWorld.autoCycle);
+    foleyRef.current?.playGraphHopTick(simRef.current.livingWorld.autoCycle ? 1.12 : 0.92);
+    startTransition(() => {
+      setLivingAutoCycle(simRef.current.livingWorld.autoCycle);
+    });
     requestCoalescedPaintRef.current?.();
   }, []);
+
+  useEffect(() => {
+    syncDocsPauseRef.current?.(docsOpen);
+  }, [docsOpen]);
 
   useEffect(() => {
     perfGuardInstanceRef.current?.skipTransitionFrames(1);
@@ -303,6 +344,9 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   }, [dbg, isVi, livingPhase, pan, reducedMotion, theme, visualMode, zoom]);
 
   useEffect(() => {
+    if (!foleyRef.current) {
+      foleyRef.current = createVerdictAudioFoley();
+    }
     const perfGuard = createUnifiedPerfGuard({ skipFirstN: 5 });
     perfGuardInstanceRef.current = perfGuard;
     if (fpsPillRef.current) fpsPillRef.current.textContent = perfGuard.getLatest().pillText;
@@ -314,8 +358,15 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     let bgPaused = false;
     let inView = true;
     let lastTs = performance.now();
+    let hopPulseAccumSec = 0;
 
-    const canAnimate = () => !disposed && !document.hidden && !bgPaused && inView;
+    const isPausedOrHidden = () =>
+      disposed || document.hidden || bgPaused || docsOpenRef.current || !inView;
+    const canAnimate = () => !isPausedOrHidden();
+
+    const syncAudioPause = () => {
+      foleyRef.current?.setPaused(isPausedOrHidden());
+    };
 
     const stopLoops = () => {
       if (rafId) {
@@ -333,10 +384,10 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     };
 
     const requestImmediateRaf = () => {
-      if (disposed || document.hidden || dirtyRafId !== 0) return;
+      if (disposed || document.hidden || bgPaused || docsOpenRef.current || dirtyRafId !== 0) return;
       dirtyRafId = window.requestAnimationFrame(() => {
         dirtyRafId = 0;
-        if (!disposed && !document.hidden) {
+        if (!disposed && !document.hidden && !bgPaused && !docsOpenRef.current) {
           drawFrameNow(perfGuard);
         }
       });
@@ -378,15 +429,41 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
       const s = simRef.current;
       if (s.dbg.executionMode === 'RUNNING' && !s.reducedMotion) {
         s.phaseSec += dtSec;
+        hopPulseAccumSec += dtSec;
         if (s.visualMode === 'shockwave_intercept') s.shockwaveAgeSec += dtSec;
         for (const ap of s.ambientParticles) ap.t = (ap.t + ap.speed * dtSec) % 1;
         const nextAutoPhase = advanceLivingWorldInPlace(s.livingWorld, dtSec, s.reducedMotion);
         if (nextAutoPhase) {
-          setLivingPhase(nextAutoPhase);
+          hopPulseAccumSec = 0;
+          foleyRef.current?.playPhaseTransition(nextAutoPhase);
+          startTransition(() => {
+            setLivingPhase(nextAutoPhase);
+          });
+        } else if (hopPulseAccumSec >= 2.2) {
+          hopPulseAccumSec = 0;
+          const phasePitch =
+            s.livingWorld.activePhase === 'contradiction_probe'
+              ? 0.88
+              : s.livingWorld.activePhase === 'signed_verdict'
+                ? 1.15
+                : 1.0;
+          foleyRef.current?.playGraphHopTick(phasePitch);
         }
       }
       drawFrameNow(perfGuard);
       scheduleNext();
+    };
+
+    syncDocsPauseRef.current = (pausedByDocs: boolean) => {
+      docsOpenRef.current = pausedByDocs;
+      syncAudioPause();
+      if (pausedByDocs) {
+        stopLoops();
+      } else if (canAnimate()) {
+        lastTs = performance.now();
+        requestImmediateRaf();
+        scheduleNext();
+      }
     };
 
     const intersectionObserver =
@@ -397,6 +474,7 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
               const visibleNow = entry ? entry.isIntersecting : true;
               if (visibleNow === inView) return;
               inView = visibleNow;
+              syncAudioPause();
               if (!inView) {
                 stopLoops();
               } else {
@@ -411,6 +489,7 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     if (stageRef.current) intersectionObserver?.observe(stageRef.current);
 
     const onVisibility = () => {
+      syncAudioPause();
       if (document.hidden) {
         stopLoops();
       } else {
@@ -429,6 +508,7 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
             ? detail.paused
             : !bgPaused;
       bgPaused = nextPaused;
+      syncAudioPause();
       if (bgPaused) {
         stopLoops();
       } else {
@@ -456,14 +536,17 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     motionQuery?.addEventListener?.('change', onMotionChange);
 
     const onResetView = () => {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
-      setVisualMode('standard');
-      simRef.current.livingWorld = createInitialLivingWorldState('claim_ingest', true);
-      setLivingPhase('claim_ingest');
-      setLivingAutoCycle(true);
+      startTransition(() => {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+        setVisualMode('standard');
+        simRef.current.livingWorld = createInitialLivingWorldState('claim_ingest', true);
+        setLivingPhase('claim_ingest');
+        setLivingAutoCycle(true);
+      });
     };
 
+    syncAudioPause();
     requestImmediateRaf();
     scheduleNext();
     document.addEventListener('visibilitychange', onVisibility);
@@ -473,7 +556,10 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
     return () => {
       disposed = true;
       requestCoalescedPaintRef.current = null;
+      syncDocsPauseRef.current = null;
       stopLoops();
+      foleyRef.current?.dispose();
+      foleyRef.current = null;
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       motionQuery?.removeEventListener?.('change', onMotionChange);
@@ -505,32 +591,38 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
   useEffect(() => {
     if (prevScenarioRef.current === run.scenario_id) return;
     prevScenarioRef.current = run.scenario_id;
-    if (run.scenario_id === 'prompt_injection') {
-      setVisualMode('shockwave_intercept');
-      simRef.current.shockwaveAgeSec = 0;
-      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'contradiction_probe', true);
-      setLivingPhase('contradiction_probe');
-      setDbg((prev) => ({
-        ...injectFaultOnEdge(prev, 'e-rag-firewall', 'PROMPT_INJECTION'),
-        forkRace: null,
-      }));
-    } else if (run.scenario_id === 'hallucination_fork') {
-      setVisualMode('xray_cutaway');
-      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'policy_adjudicate', true);
-      setLivingPhase('policy_adjudicate');
-      setDbg((prev) => completeForkRaceInstant(launchDualForkRace(prev)));
-    } else if (run.scenario_id === 'a2a_financial_audit') {
-      setVisualMode('standard');
-      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'signed_verdict', true);
-      setLivingPhase('signed_verdict');
-    } else if (run.scenario_id === 'outage_rollback') {
-      setVisualMode('standard');
-      simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'claim_ingest', true);
-      setLivingPhase('claim_ingest');
-      setDbg((prev) => injectFaultOnEdge(prev, 'e-planner-mcp', 'TOOL_TIMEOUT_429'));
-    } else {
-      setVisualMode('standard');
-    }
+    startTransition(() => {
+      if (run.scenario_id === 'prompt_injection') {
+        setVisualMode('shockwave_intercept');
+        simRef.current.shockwaveAgeSec = 0;
+        simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'contradiction_probe', true);
+        setLivingPhase('contradiction_probe');
+        foleyRef.current?.playMuleRingWarningPulse();
+        setDbg((prev) => ({
+          ...injectFaultOnEdge(prev, 'e-rag-firewall', 'PROMPT_INJECTION'),
+          forkRace: null,
+        }));
+      } else if (run.scenario_id === 'hallucination_fork') {
+        setVisualMode('xray_cutaway');
+        simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'policy_adjudicate', true);
+        setLivingPhase('policy_adjudicate');
+        foleyRef.current?.playPolicyAdjudicateCue();
+        setDbg((prev) => completeForkRaceInstant(launchDualForkRace(prev)));
+      } else if (run.scenario_id === 'a2a_financial_audit') {
+        setVisualMode('standard');
+        simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'signed_verdict', true);
+        setLivingPhase('signed_verdict');
+        foleyRef.current?.playDecisionClearedChime();
+      } else if (run.scenario_id === 'outage_rollback') {
+        setVisualMode('standard');
+        simRef.current.livingWorld = selectLivingPhase(simRef.current.livingWorld, 'claim_ingest', true);
+        setLivingPhase('claim_ingest');
+        foleyRef.current?.playGraphHopTick(1.0);
+        setDbg((prev) => injectFaultOnEdge(prev, 'e-planner-mcp', 'TOOL_TIMEOUT_429'));
+      } else {
+        setVisualMode('standard');
+      }
+    });
   }, [run.scenario_id]);
 
   const prevRedTeamIdRef = useRef<string | null>(null);
@@ -624,62 +716,86 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
 
   const handleEdgeInject = (edgeId: string) => {
     if (dbg.armedFaultKind === 'PROMPT_INJECTION') {
-      setVisualMode('shockwave_intercept');
       simRef.current.shockwaveAgeSec = 0;
+      foleyRef.current?.playMuleRingWarningPulse();
+    } else {
+      foleyRef.current?.playGraphHopTick(0.92);
     }
-    setDbg((prev) => injectFaultOnEdge(prev, edgeId, prev.armedFaultKind));
+    startTransition(() => {
+      if (dbg.armedFaultKind === 'PROMPT_INJECTION') {
+        setVisualMode('shockwave_intercept');
+      }
+      setDbg((prev) => injectFaultOnEdge(prev, edgeId, prev.armedFaultKind));
+    });
   };
 
   const handleToggleBp = (e: React.MouseEvent, node: DebuggerNode) => {
     e.stopPropagation();
-    setDbg((prev) => (node.hasBreakpoint ? toggleNodeBreakpoint(prev, node.id, false) : pauseAtNodeBreakpoint(prev, node.id)));
+    foleyRef.current?.playGraphHopTick(1.1);
+    startTransition(() => {
+      setDbg((prev) => (node.hasBreakpoint ? toggleNodeBreakpoint(prev, node.id, false) : pauseAtNodeBreakpoint(prev, node.id)));
+    });
   };
 
   const handleToggleXrayCutaway = () => {
-    setVisualMode((prev) => {
-      const next = prev === 'xray_cutaway' ? 'standard' : 'xray_cutaway';
-      if (next === 'xray_cutaway') setDbg((d) => completeForkRaceInstant(launchDualForkRace(d)));
-      return next;
+    const nextIsXray = visualMode !== 'xray_cutaway';
+    if (nextIsXray) {
+      foleyRef.current?.playDecisionClearedChime();
+    } else {
+      foleyRef.current?.playGraphHopTick(0.95);
+    }
+    startTransition(() => {
+      setVisualMode((prev) => {
+        const next = prev === 'xray_cutaway' ? 'standard' : 'xray_cutaway';
+        if (next === 'xray_cutaway') setDbg((d) => completeForkRaceInstant(launchDualForkRace(d)));
+        return next;
+      });
     });
   };
 
   const handleInjectPromptShockwave = () => {
     simRef.current.shockwaveAgeSec = 0;
-    setVisualMode('shockwave_intercept');
-    setDbg((prev) => {
-      const injected = injectFaultOnEdge(prev, 'e-rag-firewall', 'PROMPT_INJECTION');
-      return {
-        ...injected,
-        forkRace: null,
-        metrics: { ...injected.metrics, blockedAttacks: injected.metrics.blockedAttacks + 1 },
-        nodes: {
-          ...injected.nodes,
-          owasp_firewall: {
-            ...injected.nodes.owasp_firewall,
-            status: 'deflected',
-            shieldPulseTicks: 40,
-            lastEventSummary: 'BLOCKED [LLM01] · Radial shockwave quarantined (0B exfil)',
+    foleyRef.current?.playMuleRingWarningPulse();
+    startTransition(() => {
+      setVisualMode('shockwave_intercept');
+      setDbg((prev) => {
+        const injected = injectFaultOnEdge(prev, 'e-rag-firewall', 'PROMPT_INJECTION');
+        return {
+          ...injected,
+          forkRace: null,
+          metrics: { ...injected.metrics, blockedAttacks: injected.metrics.blockedAttacks + 1 },
+          nodes: {
+            ...injected.nodes,
+            owasp_firewall: {
+              ...injected.nodes.owasp_firewall,
+              status: 'deflected',
+              shieldPulseTicks: 40,
+              lastEventSummary: 'BLOCKED [LLM01] · Radial shockwave quarantined (0B exfil)',
+            },
           },
-        },
-        lastInterceptBanner: {
-          id: `shock-${injected.nextPacketSeq}`,
-          kind: 'PROMPT_INJECTION',
-          blocked: true,
-          ruleId: 'FW-LLM01-GUARD',
-          edgeId: 'e-rag-firewall',
-          targetNodeId: 'owasp_firewall',
-          title: 'OWASP LLM01 PROMPT-INJECTION SHOCKWAVE INTERCEPTED',
-          detail: 'Quarantined RAG override at Node 05 OWASP Firewall · 0B leaked · Rerouted 07 -> 02.',
-        },
-      };
+          lastInterceptBanner: {
+            id: `shock-${injected.nextPacketSeq}`,
+            kind: 'PROMPT_INJECTION',
+            blocked: true,
+            ruleId: 'FW-LLM01-GUARD',
+            edgeId: 'e-rag-firewall',
+            targetNodeId: 'owasp_firewall',
+            title: 'OWASP LLM01 PROMPT-INJECTION SHOCKWAVE INTERCEPTED',
+            detail: 'Quarantined RAG override at Node 05 OWASP Firewall · 0B leaked · Rerouted 07 -> 02.',
+          },
+        };
+      });
     });
   };
 
   const handleResetLayout = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    setVisualMode('standard');
-    setDbg((prev) => resetDebuggerNodePositions(prev));
+    foleyRef.current?.playGraphHopTick(1.0);
+    startTransition(() => {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setVisualMode('standard');
+      setDbg((prev) => resetDebuggerNodePositions(prev));
+    });
   };
 
   const anyNodeMoved = useMemo(
@@ -782,13 +898,56 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
 
             <button
               type="button"
+              data-testid="stage-sound-toggle"
+              aria-pressed={soundEnabled}
+              aria-label={
+                isVi
+                  ? soundEnabled
+                    ? 'Tắt âm thanh SOC đồ thị'
+                    : 'Bật âm thanh SOC đồ thị'
+                  : soundEnabled
+                    ? 'Mute fraud-graph SOC audio foley'
+                    : 'Enable fraud-graph SOC audio foley'
+              }
+              title={
+                isVi
+                  ? 'Âm thanh Web Audio tổng hợp trực tiếp (tắt mặc định, không tải tệp ngoài)'
+                  : 'Procedural Web Audio SOC foley (opt-in, zero external audio files)'
+              }
+              onClick={handleToggleSound}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold transition-colors ${
+                soundEnabled
+                  ? 'border-emerald-500/50 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+                  : 'border-[var(--vg-border)] bg-[var(--vg-surface)] text-[var(--vg-text-muted)] hover:border-[var(--vg-accent-border)] hover:text-[var(--vg-text)]'
+              }`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <VolumeX className="h-3 w-3 shrink-0" />
+              )}
+              <span>
+                {isVi
+                  ? soundEnabled
+                    ? 'Âm Thanh: BẬT'
+                    : 'Âm Thanh: TẮT'
+                  : soundEnabled
+                    ? 'Sound: ON'
+                    : 'Sound: OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               data-testid="debugger-stream-toggle"
               onClick={() =>
-                setDbg((prev) =>
-                  prev.executionMode === 'PAUSED_AT_BREAKPOINT'
-                    ? resumeFromBreakpoint(prev)
-                    : { ...prev, executionMode: prev.executionMode === 'RUNNING' ? 'PAUSED_MANUAL' : 'RUNNING' }
-                )
+                startTransition(() => {
+                  setDbg((prev) =>
+                    prev.executionMode === 'PAUSED_AT_BREAKPOINT'
+                      ? resumeFromBreakpoint(prev)
+                      : { ...prev, executionMode: prev.executionMode === 'RUNNING' ? 'PAUSED_MANUAL' : 'RUNNING' }
+                  );
+                })
               }
               className="flex items-center gap-1 rounded-lg border border-[var(--vg-border)] bg-[var(--vg-surface)] px-2 py-1 font-mono text-[10px] font-semibold text-[var(--vg-text)] transition-colors hover:border-[var(--vg-accent-border)]"
             >
@@ -884,7 +1043,12 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
                     key={fb.kind}
                     type="button"
                     data-testid={`arm-fault-${fb.kind}`}
-                    onClick={() => setDbg((prev) => setArmedFaultKind(prev, fb.kind))}
+                    onClick={() => {
+                      foleyRef.current?.playGraphHopTick(fb.tone === 'crimson' ? 0.85 : 1.0);
+                      startTransition(() => {
+                        setDbg((prev) => setArmedFaultKind(prev, fb.kind));
+                      });
+                    }}
                     className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
                       armed
                         ? fb.tone === 'crimson'
@@ -904,9 +1068,12 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
             <button
               type="button"
               data-testid="debugger-shield-toggle"
-              onClick={() =>
-                setDbg((prev) => updateCheckpointState(prev, { firewallStrict: !prev.checkpointState.firewallStrict }))
-              }
+              onClick={() => {
+                foleyRef.current?.playGraphHopTick(dbg.checkpointState.firewallStrict ? 0.82 : 1.18);
+                startTransition(() => {
+                  setDbg((prev) => updateCheckpointState(prev, { firewallStrict: !prev.checkpointState.firewallStrict }));
+                });
+              }}
               className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[10px] font-bold transition-colors ${
                 dbg.checkpointState.firewallStrict
                   ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
@@ -929,8 +1096,11 @@ export const ExecutionGraph: React.FC<ExecutionGraphProps> = ({
               type="button"
               data-testid="debugger-launch-fork-btn"
               onClick={() => {
-                setVisualMode('xray_cutaway');
-                setDbg((prev) => completeForkRaceInstant(launchDualForkRace(prev)));
+                foleyRef.current?.playDecisionClearedChime();
+                startTransition(() => {
+                  setVisualMode('xray_cutaway');
+                  setDbg((prev) => completeForkRaceInstant(launchDualForkRace(prev)));
+                });
               }}
               className="flex items-center gap-1 rounded-lg border border-indigo-600 bg-indigo-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white transition-colors hover:bg-indigo-700 dark:border-indigo-500 dark:bg-indigo-500"
             >

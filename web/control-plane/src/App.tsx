@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Award, Keyboard, X } from 'lucide-react';
 import { isEditableKeyboardTarget } from './engine/wave9Smoothness';
 import type {
@@ -89,6 +89,7 @@ export function App() {
 
   const t = TRANSLATIONS[locale];
   const activeBranch = run.branches[run.active_branch_id];
+  const deferredRun = useDeferredValue(run);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -117,27 +118,35 @@ export function App() {
 
   const handleStep = useCallback(() => {
     setIsPlaying(false);
-    setRun((prev) => stepRun(prev));
+    startTransition(() => {
+      setRun((prev) => stepRun(prev));
+    });
   }, []);
 
   const handleRunInstant = useCallback(() => {
     setIsPlaying(false);
-    setRun((prev) => runUntilPauseOrComplete(prev));
+    startTransition(() => {
+      setRun((prev) => runUntilPauseOrComplete(prev));
+    });
   }, []);
 
   const handleReset = useCallback(() => {
     setIsPlaying(false);
-    setSelectedNodeId(null);
-    setSelectedCheckpointId(null);
-    setByokVerdictOverride(null);
-    setRedTeamResult(null);
-    setRun((prev) => createInitialRun(prev.scenario_id));
+    startTransition(() => {
+      setSelectedNodeId(null);
+      setSelectedCheckpointId(null);
+      setByokVerdictOverride(null);
+      setRedTeamResult(null);
+      setRun((prev) => createInitialRun(prev.scenario_id));
+    });
   }, []);
 
   // Rule 12: Explicit navigation scroll ONLY inside click handler (never inside useEffect!)
   const handleSelectWorkspace = useCallback((tab: WorkspaceTab, scrollBelowFold = false) => {
-    setActiveWorkspace(tab);
-    setDeepReady(true);
+    startTransition(() => {
+      setActiveWorkspace(tab);
+      setDeepReady(true);
+    });
     if (scrollBelowFold && typeof document !== 'undefined') {
       window.requestAnimationFrame(() => {
         const el = document.getElementById('coupled-deep-workbench');
@@ -249,63 +258,69 @@ export function App() {
 
   const handleSelectScenario = useCallback(
     (scenarioId: ScenarioId, autoPlay = true) => {
-      setByokVerdictOverride(null);
-      setSelectedNodeId(null);
-      setSelectedCheckpointId(null);
-      setRedTeamResult(null);
       const fresh = createInitialRun(scenarioId);
-
-      if (scenarioId === 'a2a_financial_audit') setWireTab('a2a');
-      else if (scenarioId === 'prompt_injection') setWireTab('agui');
-      else if (scenarioId === 'hallucination_fork') setWireTab('otel');
-      else setWireTab('mcp');
 
       if (runtimeMode === 'python' && clusterOnline) {
         void syncRunToPythonCluster(DEFAULT_PYTHON_CLUSTER_URL, scenarioId);
       }
 
-      if (autoPlay) {
-        setRun(runUntilPauseOrComplete(fresh));
-        setIsPlaying(false);
-      } else {
-        setRun(fresh);
-        setIsPlaying(false);
-      }
+      setIsPlaying(false);
+      startTransition(() => {
+        setByokVerdictOverride(null);
+        setSelectedNodeId(null);
+        setSelectedCheckpointId(null);
+        setRedTeamResult(null);
+
+        if (scenarioId === 'a2a_financial_audit') setWireTab('a2a');
+        else if (scenarioId === 'prompt_injection') setWireTab('agui');
+        else if (scenarioId === 'hallucination_fork') setWireTab('otel');
+        else setWireTab('mcp');
+
+        setRun(autoPlay ? runUntilPauseOrComplete(fresh) : fresh);
+      });
     },
     [clusterOnline, runtimeMode]
   );
 
   const handleHitlDecide = useCallback((action: HitlAction, canaryPercent: number) => {
     setIsPlaying(false);
-    setRun((prev) => applyHitlDecision(prev, action, canaryPercent));
+    startTransition(() => {
+      setRun((prev) => applyHitlDecision(prev, action, canaryPercent));
+    });
   }, []);
 
   const handleForkAndReplay = useCallback(
     (checkpointId: string, overrides: Record<string, unknown>) => {
       setIsPlaying(false);
-      setRun((prev) => forkAndReplayFromCheckpoint(prev, checkpointId, overrides).run);
+      startTransition(() => {
+        setRun((prev) => forkAndReplayFromCheckpoint(prev, checkpointId, overrides).run);
+      });
     },
     []
   );
 
   const handleLaunchScenarioDFork = useCallback(() => {
     setIsPlaying(false);
-    setRedTeamResult(null);
-    setSelectedNodeId(null);
-    const completedMain = runUntilPauseOrComplete(createInitialRun('hallucination_fork'));
-    const { run: forkedRun } = forkAndReplayFromCheckpoint(completedMain, 'CP-02', {
-      top_k: 8,
-      rerank: true,
-      strict_grounding: true,
-      model: 'gemini-2.5-pro',
-      prompt_override: 'Strict grounding mode: cite verified SPEC-2026 & BENCH-2026 chunks.',
+    startTransition(() => {
+      setRedTeamResult(null);
+      setSelectedNodeId(null);
+      const completedMain = runUntilPauseOrComplete(createInitialRun('hallucination_fork'));
+      const { run: forkedRun } = forkAndReplayFromCheckpoint(completedMain, 'CP-02', {
+        top_k: 8,
+        rerank: true,
+        strict_grounding: true,
+        model: 'gemini-2.5-pro',
+        prompt_override: 'Strict grounding mode: cite verified SPEC-2026 & BENCH-2026 chunks.',
+      });
+      setWireTab('otel');
+      setRun(forkedRun);
     });
-    setWireTab('otel');
-    setRun(forkedRun);
   }, []);
 
   const handleSelectBranch = useCallback((branchId: string) => {
-    setRun((prev) => (prev.branches[branchId] ? { ...prev, active_branch_id: branchId } : prev));
+    startTransition(() => {
+      setRun((prev) => (prev.branches[branchId] ? { ...prev, active_branch_id: branchId } : prev));
+    });
   }, []);
 
   const handleRequestExport = useCallback(() => {
@@ -319,7 +334,9 @@ export function App() {
   }, []);
 
   const handleTriggerStageMode = useCallback((mode: StageVisualMode) => {
-    setExternalVisualTrigger((prev) => ({ mode, seq: (prev?.seq ?? 0) + 1 }));
+    startTransition(() => {
+      setExternalVisualTrigger((prev) => ({ mode, seq: (prev?.seq ?? 0) + 1 }));
+    });
   }, []);
 
   const selectedNodeMeta = useMemo(
@@ -388,6 +405,7 @@ export function App() {
               redTeamOverlay={redTeamResult}
               onClearRedTeamOverlay={() => setRedTeamResult(null)}
               externalVisualTrigger={externalVisualTrigger}
+              docsOpen={docsOpen}
             />
           </div>
         </div>
@@ -407,7 +425,7 @@ export function App() {
               theme={theme}
               activeWorkspace={activeWorkspace}
               onSelectWorkspace={handleSelectWorkspace}
-              run={run}
+              run={deferredRun}
               selectedNodeMeta={selectedNodeMeta}
               selectedNodeCheckpoint={selectedNodeCheckpoint}
               onSelectNode={setSelectedNodeId}

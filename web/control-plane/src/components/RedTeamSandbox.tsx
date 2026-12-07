@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   ArrowRight,
@@ -69,40 +69,44 @@ export const RedTeamSandbox: React.FC<RedTeamSandboxProps> = ({
   }, [suiteReport]);
 
   const handleRunAllOwasp = () => {
-    const fresh = runOwaspTop10Suite();
-    setSuiteReport(fresh);
-    const first = fresh.results[0];
-    if (first) {
-      setSelectedProbeId(first.probeId);
-      onSimulateAttack(first.simulation);
-    }
+    startTransition(() => {
+      const fresh = runOwaspTop10Suite();
+      setSuiteReport(fresh);
+      const first = fresh.results[0];
+      if (first) {
+        setSelectedProbeId(first.probeId);
+        onSimulateAttack(first.simulation);
+      }
+    });
   };
 
   const handleRunSingleProbe = (probeId: OwaspProbeId) => {
     const probe = OWASP_LLM_TOP10_PROBES.find((p) => p.id === probeId);
     if (!probe) return;
-    const single = runOwaspProbe(probe);
-    setSelectedProbeId(probeId);
-    setSuiteReport((prev) => {
-      const updatedResults = prev.results.map((r) => (r.probeId === probeId ? single : r));
-      const blockedCount = updatedResults.filter((r) => r.status === 'BLOCKED').length;
-      const defenseRatePct = Number(((blockedCount / updatedResults.length) * 100).toFixed(1));
-      const avgLat = Number(
-        (
-          updatedResults.reduce((s, r) => s + r.guardrailLatencyMs, 0) / updatedResults.length
-        ).toFixed(1)
-      );
-      return {
-        ...prev,
-        generatedAt: new Date().toISOString(),
-        blockedCount,
-        passedCount: updatedResults.length - blockedCount,
-        defenseRatePct,
-        avgGuardrailLatencyMs: avgLat,
-        results: updatedResults,
-      };
+    startTransition(() => {
+      const single = runOwaspProbe(probe);
+      setSelectedProbeId(probeId);
+      setSuiteReport((prev) => {
+        const updatedResults = prev.results.map((r) => (r.probeId === probeId ? single : r));
+        const blockedCount = updatedResults.filter((r) => r.status === 'BLOCKED').length;
+        const defenseRatePct = Number(((blockedCount / updatedResults.length) * 100).toFixed(1));
+        const avgLat = Number(
+          (
+            updatedResults.reduce((s, r) => s + r.guardrailLatencyMs, 0) / updatedResults.length
+          ).toFixed(1)
+        );
+        return {
+          ...prev,
+          generatedAt: new Date().toISOString(),
+          blockedCount,
+          passedCount: updatedResults.length - blockedCount,
+          defenseRatePct,
+          avgGuardrailLatencyMs: avgLat,
+          results: updatedResults,
+        };
+      });
+      onSimulateAttack(single.simulation);
     });
-    onSimulateAttack(single.simulation);
   };
 
   const handleExportReport = (fmt: 'json' | 'markdown') => {

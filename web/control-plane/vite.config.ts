@@ -22,10 +22,20 @@ const DEEP_WORKBENCH_PATTERNS = [
   '/src/components/DualForkRacePanel',
   '/src/engine/modelRoutingEngine',
   '/src/engine/promptFirewallEngine',
+  '/src/engine/redTeamClassifier',
+  '/src/engine/graphForensicsEngine',
+  '/src/engine/graphGeometry',
   '/src/engine/finopsSimulator',
   '/src/engine/auditExport',
   '/src/engine/enterpriseQuote',
   '/src/engines/workflowBuilder',
+];
+
+const LAZY_PRELOAD_EXCLUDED_PATTERNS = [
+  'workbench-deep',
+  'project-docs',
+  'ProjectDocsDrawer',
+  'DeepWorkbench',
 ];
 
 export default defineConfig({
@@ -36,14 +46,21 @@ export default defineConfig({
     sourcemap: false,
     modulePreload: {
       resolveDependencies(_filename, deps) {
-        return deps.filter((dep) => !dep.includes('workbench-deep') && !dep.includes('project-docs'));
+        return deps.filter(
+          (dep) => !LAZY_PRELOAD_EXCLUDED_PATTERNS.some((pattern) => dep.includes(pattern))
+        );
       },
     },
     rollupOptions: {
       output: {
         manualChunks(id) {
           const n = id.split('\\').join('/');
-          if (n.includes('/node_modules/')) {
+          if (
+            n.includes('vite/preload-helper') ||
+            n.includes('/node_modules/react/') ||
+            n.includes('/node_modules/react-dom/') ||
+            n.includes('/node_modules/scheduler/')
+          ) {
             return 'react-vendor';
           }
           if (n.includes('/src/components/ProjectDocsDrawer') || n.includes('/docs/')) {

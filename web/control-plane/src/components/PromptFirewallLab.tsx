@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -54,46 +54,63 @@ export const PromptFirewallLab: React.FC<PromptFirewallLabProps> = ({ t, locale 
   const [maxTokenCap, setMaxTokenCap] = useState<number>(16_000);
   const [maxUsdCap, setMaxUsdCap] = useState<number>(0.035);
 
-  const scanResult = useMemo(() => scanPromptFirewall(promptText), [promptText]);
+  const deferredPromptText = useDeferredValue(promptText);
+  const deferredMaxTokenCap = useDeferredValue(maxTokenCap);
+  const deferredMaxUsdCap = useDeferredValue(maxUsdCap);
+  const deferredBreakerMode = useDeferredValue(breakerMode);
+  const deferredFrontierModel = useDeferredValue(frontierModel);
+  const deferredFallbackModel = useDeferredValue(fallbackModel);
+
+  const scanResult = useMemo(() => scanPromptFirewall(deferredPromptText), [deferredPromptText]);
 
   const breakerResult = useMemo(
     () =>
       simulateBudgetCircuitBreaker({
-        maxTokenCap,
-        maxUsdCap,
+        maxTokenCap: deferredMaxTokenCap,
+        maxUsdCap: deferredMaxUsdCap,
         softThresholdRatio: 0.55,
-        breakerMode,
-        frontierModel,
-        fallbackModel,
+        breakerMode: deferredBreakerMode,
+        frontierModel: deferredFrontierModel,
+        fallbackModel: deferredFallbackModel,
       }),
-    [breakerMode, fallbackModel, frontierModel, maxTokenCap, maxUsdCap]
+    [
+      deferredBreakerMode,
+      deferredFallbackModel,
+      deferredFrontierModel,
+      deferredMaxTokenCap,
+      deferredMaxUsdCap,
+    ]
   );
 
   const handleSelectPreset = (presetId: string) => {
     const preset = FIREWALL_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
-    setSelectedPresetId(preset.id);
-    setPromptText(preset.prompt);
+    startTransition(() => {
+      setSelectedPresetId(preset.id);
+      setPromptText(preset.prompt);
+    });
   };
 
   const applyBreakerPreset = (preset: 'tight' | 'downgrade' | 'generous') => {
-    if (preset === 'tight') {
-      setBreakerMode('HARD_STOP');
-      setFrontierModel('claude-3.7-sonnet');
-      setMaxTokenCap(12_000);
-      setMaxUsdCap(0.022);
-    } else if (preset === 'downgrade') {
-      setBreakerMode('DOWNGRADE_MODEL');
-      setFrontierModel('claude-3.7-sonnet');
-      setFallbackModel('gemini-2.5-flash');
-      setMaxTokenCap(16_000);
-      setMaxUsdCap(0.035);
-    } else {
-      setBreakerMode('HARD_STOP');
-      setFrontierModel('gemini-2.5-pro');
-      setMaxTokenCap(20_000);
-      setMaxUsdCap(0.12);
-    }
+    startTransition(() => {
+      if (preset === 'tight') {
+        setBreakerMode('HARD_STOP');
+        setFrontierModel('claude-3.7-sonnet');
+        setMaxTokenCap(12_000);
+        setMaxUsdCap(0.022);
+      } else if (preset === 'downgrade') {
+        setBreakerMode('DOWNGRADE_MODEL');
+        setFrontierModel('claude-3.7-sonnet');
+        setFallbackModel('gemini-2.5-flash');
+        setMaxTokenCap(16_000);
+        setMaxUsdCap(0.035);
+      } else {
+        setBreakerMode('HARD_STOP');
+        setFrontierModel('gemini-2.5-pro');
+        setMaxTokenCap(20_000);
+        setMaxUsdCap(0.12);
+      }
+    });
   };
 
   const decisionBadgeClass =

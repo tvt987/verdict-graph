@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -70,6 +70,10 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
   const [benfordMode, setBenfordMode] = useState<'natural' | 'smurfing'>('natural');
   const [dagPreset, setDagPreset] = useState<DagTopologyPreset>('diamond_valid');
 
+  const deferredQuarantineStrict = useDeferredValue(quarantineStrict);
+  const deferredBenfordMode = useDeferredValue(benfordMode);
+  const deferredDagPreset = useDeferredValue(dagPreset);
+
   const isVi = locale === 'vi';
 
   const pagerank = useMemo(
@@ -90,18 +94,18 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
       VG_NODES,
       forwardEdges,
       { hybrid_rag: 1.0, planner_agent: 0.8 },
-      quarantineStrict ? ['owasp_firewall', 'code_sql_sandbox'] : [],
+      deferredQuarantineStrict ? ['owasp_firewall', 'code_sql_sandbox'] : [],
       0.85,
       6
     );
-  }, [quarantineStrict]);
+  }, [deferredQuarantineStrict]);
 
   const benford = useMemo(
     () =>
       computeBenfordStructuringScore(
-        benfordMode === 'natural' ? NATURAL_SPEND : SMURFING_SPEND
+        deferredBenfordMode === 'natural' ? NATURAL_SPEND : SMURFING_SPEND
       ),
-    [benfordMode]
+    [deferredBenfordMode]
   );
 
   const cp02Diff = useMemo(
@@ -142,7 +146,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
   );
 
   const dagValidation = useMemo(() => {
-    if (dagPreset === 'diamond_valid') {
+    if (deferredDagPreset === 'diamond_valid') {
       const res = validateAndRunDagParity({
         nodes: [
           { id: 'planner', role: 'planner', model: 'gemini-2.5-pro', estimated_input_tokens: 1000, estimated_output_tokens: 300 },
@@ -162,7 +166,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
     }
 
     const spec =
-      dagPreset === 'cycle_3_node'
+      deferredDagPreset === 'cycle_3_node'
         ? {
             nodes: ['planner', 'scout', 'critic', 'synth'],
             edges: [
@@ -172,7 +176,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
               { source: 'critic', target: 'synth' },
             ],
           }
-        : dagPreset === 'cycle_2_node'
+        : deferredDagPreset === 'cycle_2_node'
           ? {
               nodes: ['node_a', 'node_b'],
               edges: [
@@ -200,7 +204,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
         message: cycleErr.message,
       };
     }
-  }, [dagPreset]);
+  }, [deferredDagPreset]);
 
   const handlePrintGovernancePdf = () => {
     if (typeof window !== 'undefined' && typeof window.print === 'function') {
@@ -285,7 +289,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
                   key={item.id}
                   type="button"
                   data-testid={`dag-preset-${item.id}`}
-                  onClick={() => setDagPreset(item.id)}
+                  onClick={() => startTransition(() => setDagPreset(item.id))}
                   className={`rounded-md border px-2 py-1 font-mono text-[10px] font-semibold transition-colors ${
                     dagPreset === item.id
                       ? 'border-[var(--vg-accent-border)] bg-[var(--vg-panel)] text-[var(--vg-accent)]'
@@ -339,7 +343,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
                 type="button"
                 data-testid="forensics-quarantine-toggle"
                 onClick={() => {
-                  setQuarantineStrict((v) => !v);
+                  startTransition(() => setQuarantineStrict((v) => !v));
                   onTriggerStageShockwave?.();
                 }}
                 className={`rounded px-2 py-0.5 font-mono text-[9.5px] font-bold transition-colors ${
@@ -415,7 +419,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
             <div className="mt-2.5 grid grid-cols-2 gap-1.5">
               <button
                 type="button"
-                onClick={() => setBenfordMode('natural')}
+                onClick={() => startTransition(() => setBenfordMode('natural'))}
                 className={`rounded-md border px-2 py-1 font-mono text-[10px] font-semibold ${
                   benfordMode === 'natural'
                     ? 'border-[var(--vg-accent-border)] bg-[var(--vg-panel)] text-[var(--vg-accent)]'
@@ -426,7 +430,7 @@ export const GraphForensicsLab: React.FC<GraphForensicsLabProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setBenfordMode('smurfing')}
+                onClick={() => startTransition(() => setBenfordMode('smurfing'))}
                 className={`rounded-md border px-2 py-1 font-mono text-[10px] font-semibold ${
                   benfordMode === 'smurfing'
                     ? 'border-rose-500/50 bg-[var(--vg-panel)] text-rose-700 dark:text-rose-300'

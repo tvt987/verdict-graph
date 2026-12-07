@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -139,26 +139,30 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
   const [presetTriggerCount, setPresetTriggerCount] = useState<number>(0);
 
   const activeBranch = run.branches[run.active_branch_id];
+  const deferredMonthlyCalls = useDeferredValue(monthlyCalls);
+  const deferredCacheHitRatePct = useDeferredValue(cacheHitRatePct);
+  const deferredRouterPolicy = useDeferredValue(routerPolicy);
+  const deferredRun = useDeferredValue(run);
 
   const finopsSimulation = useMemo(() => {
-    const extracted = extractBranchFinOpsMetrics(run);
+    const extracted = extractBranchFinOpsMetrics(deferredRun);
     return computeFinOpsSimulation({
-      routingPolicy: routerPolicy === 'quality_first' ? 'frontier_only' : 'tiered_cascade',
-      monthlyRuns: Math.min(5_000_000, monthlyCalls),
+      routingPolicy: deferredRouterPolicy === 'quality_first' ? 'frontier_only' : 'tiered_cascade',
+      monthlyRuns: Math.min(5_000_000, deferredMonthlyCalls),
       mainBranch: extracted.mainBranch,
       forkBranch: extracted.forkBranch,
       sourceMode: extracted.sourceMode,
     });
-  }, [monthlyCalls, routerPolicy, run]);
+  }, [deferredMonthlyCalls, deferredRouterPolicy, deferredRun]);
 
   const multiModelMatrix = useMemo(
     () =>
       computeMultiModelFinOpsMatrix({
-        monthlyCalls,
-        cacheHitRatePct,
-        policy: routerPolicy,
+        monthlyCalls: deferredMonthlyCalls,
+        cacheHitRatePct: deferredCacheHitRatePct,
+        policy: deferredRouterPolicy,
       }),
-    [cacheHitRatePct, monthlyCalls, routerPolicy]
+    [deferredCacheHitRatePct, deferredMonthlyCalls, deferredRouterPolicy]
   );
 
   // Execute OTLP + Ed25519 Signed Audit Bundle download when triggered from TopBar or Audit Suite
@@ -271,7 +275,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
               <button
                 type="button"
                 data-testid="orchestrator-sub-forensics"
-                onClick={() => setOrchestratorSub('forensics')}
+                onClick={() => startTransition(() => setOrchestratorSub('forensics'))}
                 className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors ${
                   orchestratorSub === 'forensics'
                     ? 'border-[var(--vg-accent-border)] bg-[var(--vg-panel)] text-[var(--vg-accent)]'
@@ -283,7 +287,7 @@ export const DeepWorkbench: React.FC<DeepWorkbenchProps> = (props) => {
               <button
                 type="button"
                 data-testid="orchestrator-sub-builder"
-                onClick={() => setOrchestratorSub('builder')}
+                onClick={() => startTransition(() => setOrchestratorSub('builder'))}
                 className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors ${
                   orchestratorSub === 'builder'
                     ? 'border-[var(--vg-accent-border)] bg-[var(--vg-panel)] text-[var(--vg-accent)]'

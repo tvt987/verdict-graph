@@ -30,13 +30,14 @@ export function frameRateIndependentLerp(rate: number, dtSec: number): number {
 }
 
 export function clampDevicePixelRatio(rawDpr?: number, maxDpr = 2): number {
+  const safeMax = Number.isFinite(maxDpr) ? Math.min(2, Math.max(1, maxDpr)) : 2;
   const candidate =
     typeof rawDpr === 'number' && Number.isFinite(rawDpr)
       ? rawDpr
       : typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
         ? window.devicePixelRatio
         : 1;
-  return Math.min(Math.max(candidate, 1), maxDpr);
+  return Math.min(Math.max(candidate, 1), safeMax);
 }
 
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {

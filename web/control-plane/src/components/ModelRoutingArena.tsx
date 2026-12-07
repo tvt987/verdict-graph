@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { startTransition, useDeferredValue, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -60,34 +60,42 @@ export const ModelRoutingArena: React.FC<ModelRoutingArenaProps> = ({ t, locale,
 
   const isDark = theme === 'dark';
 
+  const deferredMonthlyRequestVolume = useDeferredValue(monthlyRequestVolume);
+  const deferredQualityFloorPct = useDeferredValue(qualityFloorPct);
+  const deferredP95LatencyBudgetMs = useDeferredValue(p95LatencyBudgetMs);
+  const deferredPromptCacheHitRatePct = useDeferredValue(promptCacheHitRatePct);
+  const deferredBaselineModelId = useDeferredValue(baselineModelId);
+
   const result = useMemo(
     () =>
       optimizeMultiModelRouting({
-        monthlyRequestVolume,
-        qualityFloorPct,
-        p95LatencyBudgetMs,
-        promptCacheHitRatePct,
-        baselineModelId,
+        monthlyRequestVolume: deferredMonthlyRequestVolume,
+        qualityFloorPct: deferredQualityFloorPct,
+        p95LatencyBudgetMs: deferredP95LatencyBudgetMs,
+        promptCacheHitRatePct: deferredPromptCacheHitRatePct,
+        baselineModelId: deferredBaselineModelId,
       }),
     [
-      baselineModelId,
-      monthlyRequestVolume,
-      p95LatencyBudgetMs,
-      promptCacheHitRatePct,
-      qualityFloorPct,
+      deferredBaselineModelId,
+      deferredMonthlyRequestVolume,
+      deferredP95LatencyBudgetMs,
+      deferredPromptCacheHitRatePct,
+      deferredQualityFloorPct,
     ]
   );
 
   const applyPreset = (presetId: string) => {
     const preset = ROUTING_WORKLOAD_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
-    setActivePresetId(preset.id);
-    setMonthlyRequestVolume(preset.monthlyRequestVolume);
-    setQualityFloorPct(preset.qualityFloorPct);
-    setP95LatencyBudgetMs(preset.p95LatencyBudgetMs);
-    setPromptCacheHitRatePct(preset.promptCacheHitRatePct);
-    setBaselineModelId(preset.baselineModelId);
-    setFocusedId('cascade-policy');
+    startTransition(() => {
+      setActivePresetId(preset.id);
+      setMonthlyRequestVolume(preset.monthlyRequestVolume);
+      setQualityFloorPct(preset.qualityFloorPct);
+      setP95LatencyBudgetMs(preset.p95LatencyBudgetMs);
+      setPromptCacheHitRatePct(preset.promptCacheHitRatePct);
+      setBaselineModelId(preset.baselineModelId);
+      setFocusedId('cascade-policy');
+    });
   };
 
   const chartGeometry = useMemo(() => {
